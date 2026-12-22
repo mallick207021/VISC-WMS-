@@ -3,7 +3,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class WarehouseEntry : System.Web.UI.Page
+    public partial class WarehouseEntry : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;

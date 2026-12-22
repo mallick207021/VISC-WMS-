@@ -5,7 +5,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class ReportView : System.Web.UI.Page
+    public partial class ReportView : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;

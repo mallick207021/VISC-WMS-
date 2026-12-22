@@ -4,7 +4,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class ProductEntry : System.Web.UI.Page
+    public partial class ProductEntry : EntirePage
     {
         private readonly string cs =
             ConfigurationManager

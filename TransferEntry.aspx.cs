@@ -3,7 +3,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class TransferEntry : System.Web.UI.Page
+    public partial class TransferEntry : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;
@@ -141,15 +141,19 @@ namespace Myproj
 
                 try
                 {
-                    // 🔥 STEP 1: CHECK STOCK AVAILABILITY
-                    SqlCommand check = new SqlCommand(
-                        "SELECT Quantity FROM productInWarehouses WHERE StockId = @id", con, tran);
-                    check.Parameters.AddWithValue("@id", ddlStock.SelectedValue);
-                    int available = Convert.ToInt32(check.ExecuteScalar());
-
-                    if (available < qty)
+                    // STEP 1: check and subtract in one statement
+                    SqlCommand take = new SqlCommand(@"
+                        UPDATE productInWarehouses
+                        SET Quantity = Quantity - @q
+                        WHERE StockId = @stock AND ProductId = @p
+                          AND WarehouseId = @src AND Quantity >= @q", con, tran);
+                    take.Parameters.AddWithValue("@q", qty);
+                    take.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
+                    take.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
+                    take.Parameters.AddWithValue("@src", ddlSource.SelectedValue);
+                    if (take.ExecuteNonQuery() == 0)
                     {
-                        throw new Exception($"Not enough stock! Available: {available}");
+                        throw new Exception("Not enough stock in the selected batch.");
                     }
 
                     // 🔥 STEP 2: GET A VALID SUPPLIER ID
@@ -191,16 +195,6 @@ namespace Myproj
                     cmd1.Parameters.AddWithValue("@q", qty);
                     cmd1.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
                     cmd1.ExecuteNonQuery();
-
-                    // 🔥 STEP 5: DECREASE FROM SOURCE
-                    SqlCommand cmd2 = new SqlCommand(@"
-                        UPDATE productInWarehouses
-                        SET Quantity = Quantity - @q
-                        WHERE StockId = @stock", con, tran);
-
-                    cmd2.Parameters.AddWithValue("@q", qty);
-                    cmd2.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
-                    cmd2.ExecuteNonQuery();
 
                     // 🔥 STEP 6: INCREASE IN DESTINATION
                     SqlCommand checkDest = new SqlCommand(@"

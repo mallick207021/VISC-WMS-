@@ -4,7 +4,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class Dashboard2 : System.Web.UI.Page 
+    public partial class Dashboard2 : EntirePage 
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;

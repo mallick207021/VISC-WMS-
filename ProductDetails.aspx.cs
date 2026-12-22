@@ -1,28 +1,18 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Web.UI.WebControls;
 
 namespace Myproj
 {
-    public partial class ProductDetails : EntirePage 
-
+    public partial class ProductDetails : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;
 
         protected void Page_Load(object sender, EventArgs e)
         {
-            {
-                if (Session["User"] == null)
-                {
-                    Response.Redirect("Login.aspx");
-                } 
-            }
             if (!IsPostBack)
-
-
             {
                 LoadData();
             }
@@ -62,70 +52,29 @@ namespace Myproj
             LoadData();
         }
 
-        // 🔥 SAFE DELETE (FINAL)
+        // Deletes a product only if nothing refers to it
         protected void DeleteProduct(object sender, CommandEventArgs e)
         {
             int productId = Convert.ToInt32(e.CommandArgument);
 
             using (SqlConnection con = new SqlConnection(cs))
+            using (SqlCommand cmd = new SqlCommand(@"
+                DELETE FROM Products
+                WHERE ProductID = @pid
+                  AND NOT EXISTS (SELECT 1 FROM productInWarehouses WHERE ProductId = @pid)
+                  AND NOT EXISTS (SELECT 1 FROM transferPermitProducts WHERE ProductId = @pid)
+                  AND NOT EXISTS (SELECT 1 FROM WithdrawPermitProducts WHERE ProductId = @pid)
+                  AND NOT EXISTS (SELECT 1 FROM supplyPermitProducts WHERE ProductId = @pid)", con))
             {
+                cmd.Parameters.AddWithValue("@pid", productId);
                 con.Open();
-                SqlTransaction tran = con.BeginTransaction();
 
-                try
-                {
-                    // Step 1: get stock ids
-                    SqlCommand getStock = new SqlCommand(
-                        "SELECT StockID FROM productInWarehouses WHERE ProductID=@pid",
-                        con, tran);
+                string message = cmd.ExecuteNonQuery() > 0
+                    ? "Product deleted."
+                    : "Cannot delete: this product has stock or history.";
 
-                    getStock.Parameters.AddWithValue("@pid", productId);
-
-                    SqlDataReader dr = getStock.ExecuteReader();
-
-                    List<int> stockIds = new List<int>();
-
-                    while (dr.Read())
-                    {
-                        stockIds.Add(Convert.ToInt32(dr["StockID"]));
-                    }
-
-                    dr.Close();
-
-                    // Step 2: delete child
-                    foreach (int sid in stockIds)
-                    {
-                        SqlCommand cmd1 = new SqlCommand(
-                            "DELETE FROM transferPermitProducts WHERE StockID=@sid",
-                            con, tran);
-
-                        cmd1.Parameters.AddWithValue("@sid", sid);
-                        cmd1.ExecuteNonQuery();
-                    }
-
-                    // Step 3: delete stock
-                    SqlCommand cmd2 = new SqlCommand(
-                        "DELETE FROM productInWarehouses WHERE ProductID=@pid",
-                        con, tran);
-
-                    cmd2.Parameters.AddWithValue("@pid", productId);
-                    cmd2.ExecuteNonQuery();
-
-                    // Step 4: delete product
-                    SqlCommand cmd3 = new SqlCommand(
-                        "DELETE FROM Products WHERE ProductID=@pid",
-                        con, tran);
-
-                    cmd3.Parameters.AddWithValue("@pid", productId);
-                    cmd3.ExecuteNonQuery();
-
-                    tran.Commit();
-                }
-                catch (Exception ex)
-                {
-                    tran.Rollback();
-                    Response.Write("<script>alert('Error: " + ex.Message + "');</script>");
-                }
+                ClientScript.RegisterStartupScript(GetType(), "msg",
+                    "alert('" + message + "');", true);
             }
 
             LoadData();

@@ -4,7 +4,6 @@ using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
 using System.Web.Script.Serialization;
-using My_proj;
 
 namespace Myproj
 {
@@ -49,7 +48,6 @@ namespace Myproj
                 SqlDataAdapter da = new SqlDataAdapter(query, con);
 
                 DataTable dt = new DataTable();
-
                 da.Fill(dt);
 
                 var rows = new List<Dictionary<string, object>>();
@@ -66,13 +64,9 @@ namespace Myproj
                     rows.Add(row);
                 }
 
-                string json = new JavaScriptSerializer()
-                    .Serialize(rows);
-
-                hdnData.Value = json;
+                hdnData.Value = new JavaScriptSerializer().Serialize(rows);
             }
         }
-
 
         // =========================================================
         // DELETE STOCK
@@ -81,6 +75,9 @@ namespace Myproj
         [System.Web.Services.WebMethod(EnableSession = true)]
         public static string DeleteStock(int stockId)
         {
+            if (System.Web.HttpContext.Current.Session["User"] == null)
+                return "ERROR: Please log in again.";
+
             try
             {
                 string conStr = ConfigurationManager
@@ -94,31 +91,20 @@ namespace Myproj
                     string query = @"
                         DELETE FROM productInWarehouses
                         WHERE StockId = @id
-                        AND NOT EXISTS
-                        (
-                            SELECT 1
-                            FROM transferPermitProducts tpp
-                            WHERE tpp.StockID = @id
-                        )";
+                          AND NOT EXISTS (SELECT 1 FROM transferPermitProducts WHERE StockID = @id)
+                          AND NOT EXISTS (SELECT 1 FROM WithdrawPermitProducts WHERE StockID = @id)";
 
                     using (SqlCommand cmd = new SqlCommand(query, con))
                     {
                         cmd.Parameters.Add("@id", SqlDbType.Int).Value = stockId;
 
-                        int rows = cmd.ExecuteNonQuery();
-
-                        if (rows > 0)
-                        {
-                            return "success";
-                        }
-
-                        return "fail";
+                        return cmd.ExecuteNonQuery() > 0 ? "success" : "fail";
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return "ERROR: " + ex.Message;
+                return "ERROR: Could not delete this stock.";
             }
         }
     }

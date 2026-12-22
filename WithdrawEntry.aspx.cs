@@ -58,80 +58,59 @@ namespace Myproj
 
         protected void btnWithdraw_Click(object sender, EventArgs e)
         {
+            int qty;
+            if (!int.TryParse(txtQty.Text, out qty) || qty <= 0)
+            {
+                Response.Write("<script>alert('Enter valid quantity');</script>");
+                return;
+            }
+
             using (SqlConnection con = new SqlConnection(cs))
             {
                 con.Open();
-
-                // ✅ SAFE QUANTITY PARSE
-                int qty;
-                if (!int.TryParse(txtQty.Text, out qty) || qty <= 0)
+                // Disposing without Commit() rolls everything back
+                using (SqlTransaction tran = con.BeginTransaction())
                 {
-                    Response.Write("<script>alert('Enter valid quantity');</script>");
-                    return;
+                    // Check and subtract in one statement. The batch must also
+                    // match the chosen product and warehouse.
+                    SqlCommand update = new SqlCommand(@"
+                        UPDATE productInWarehouses
+                        SET Quantity = Quantity - @q
+                        WHERE StockId = @stock AND ProductId = @p
+                          AND WarehouseId = @w AND Quantity >= @q", con, tran);
+                    update.Parameters.AddWithValue("@q", qty);
+                    update.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
+                    update.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
+                    update.Parameters.AddWithValue("@w", ddlWarehouse.SelectedValue);
+
+                    if (update.ExecuteNonQuery() == 0)
+                    {
+                        Response.Write("<script>alert('Not enough stock, or this batch does not match the product and warehouse');</script>");
+                        return;
+                    }
+
+                    SqlCommand cmdPermit = new SqlCommand(@"
+                        INSERT INTO WithdrawPermits (WarehouseId, ClientId, PermitDate)
+                        VALUES (@w, @c, GETDATE());
+                        SELECT SCOPE_IDENTITY();", con, tran);
+                    cmdPermit.Parameters.AddWithValue("@w", ddlWarehouse.SelectedValue);
+                    cmdPermit.Parameters.AddWithValue("@c", ddlClient.SelectedValue);
+                    int permitId = Convert.ToInt32(cmdPermit.ExecuteScalar());
+
+                    SqlCommand detail = new SqlCommand(@"
+                        INSERT INTO WithdrawPermitProducts
+                            (WithdrawPermitId, StockID, ProductId, Quantity)
+                        VALUES (@pid, @stock, @p, @q)", con, tran);
+                    detail.Parameters.AddWithValue("@pid", permitId);
+                    detail.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
+                    detail.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
+                    detail.Parameters.AddWithValue("@q", qty);
+                    detail.ExecuteNonQuery();
+
+                    tran.Commit();
                 }
-
-                // 🔥 STEP 1: CHECK AVAILABLE STOCK
-                SqlCommand check = new SqlCommand(
-                    "SELECT Quantity FROM productInWarehouses WHERE StockId=@id", con);
-
-                check.Parameters.AddWithValue("@id", ddlStock.SelectedValue);
-
-                object result = check.ExecuteScalar();
-
-                if (result == null)
-                {
-                    Response.Write("<script>alert('Invalid stock selected');</script>");
-                    return;
-                }
-
-                int available = Convert.ToInt32(result);
-
-                if (available < qty)
-                {
-                    Response.Write("<script>alert('Not enough stock');</script>");
-                    return;
-                }
-
-                // 🔥 STEP 2: INSERT INTO WithdrawPermits (HEADER)
-                SqlCommand cmdPermit = new SqlCommand(@"
-                INSERT INTO WithdrawPermits (WarehouseId, ClientId, PermitDate)
-                VALUES (@w, @c, @date);
-                SELECT SCOPE_IDENTITY();", con);
-
-                cmdPermit.Parameters.AddWithValue("@w", ddlWarehouse.SelectedValue);
-                cmdPermit.Parameters.AddWithValue("@c", ddlClient.SelectedValue);
-                cmdPermit.Parameters.AddWithValue("@date", DateTime.Now);
-
-                int permitId = Convert.ToInt32(cmdPermit.ExecuteScalar());
-
-                // 🔥 STEP 3: INSERT INTO WithdrawPermitProducts (DETAIL)
-                SqlCommand cmd1 = new SqlCommand(@"
-                INSERT INTO WithdrawPermitProducts
-                (WithdrawPermitId, StockID, ProductId, Quantity)
-                VALUES (@pid, @stock, @p, @q)", con);
-
-                cmd1.Parameters.AddWithValue("@pid", permitId);
-                cmd1.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
-                cmd1.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
-                cmd1.Parameters.AddWithValue("@q", qty);
-
-                cmd1.ExecuteNonQuery();
-
-                // 🔥 STEP 4: UPDATE STOCK (MINUS)
-                SqlCommand cmd2 = new SqlCommand(@"
-                UPDATE productInWarehouses
-                SET Quantity = Quantity - @q
-                WHERE StockId = @stock", con);
-
-                cmd2.Parameters.AddWithValue("@q", qty);
-                cmd2.Parameters.AddWithValue("@stock", ddlStock.SelectedValue);
-
-                cmd2.ExecuteNonQuery();
-
-                con.Close();
-
-                Response.Redirect("WithdrawDetails.aspx");
             }
+            Response.Redirect("WithdrawDetails.aspx");
         }
     }
 }

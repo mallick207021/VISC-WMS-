@@ -5,7 +5,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class SupplierDetails : System.Web.UI.Page
+    public partial class SupplierDetails : EntirePage
     {
         private readonly string cs =
             ConfigurationManager

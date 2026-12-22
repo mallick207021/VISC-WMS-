@@ -3,7 +3,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class Withdraw : System.Web.UI.Page
+    public partial class Withdraw : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;

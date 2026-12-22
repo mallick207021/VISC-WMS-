@@ -66,12 +66,8 @@ namespace Myproj
 
             Session.Clear();
 
-            Response.Redirect(
-                "~/Login.aspx",
-                false);
-
-            Context.ApplicationInstance
-                .CompleteRequest();
+            // true = stop here, so Page_Load and button clicks never run
+            Response.Redirect("~/Login.aspx", true);
         }
     }
 }

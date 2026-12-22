@@ -3,7 +3,7 @@ using System.Data.SqlClient;
 
 namespace Myproj
 {
-    public partial class SupplyEntry : System.Web.UI.Page
+    public partial class SupplyEntry : EntirePage
     {
         string cs = System.Configuration.ConfigurationManager
                     .ConnectionStrings["InventoryDb"].ConnectionString;
@@ -45,53 +45,48 @@ namespace Myproj
 
         protected void btnAdd_Click(object sender, EventArgs e)
         {
+            int qty;
+            DateTime prod, exp;
+            if (!int.TryParse(txtQty.Text, out qty) || qty <= 0 ||
+                !DateTime.TryParse(txtProdDate.Text, out prod) ||
+                !DateTime.TryParse(txtExpDate.Text, out exp) || exp <= prod)
+            {
+                Response.Write("<script>alert('Enter a valid quantity and dates');</script>");
+                return;
+            }
+
             using (SqlConnection con = new SqlConnection(cs))
             {
                 con.Open();
+                // Disposing without Commit() rolls everything back
+                using (SqlTransaction tran = con.BeginTransaction())
+                {
+                    SqlCommand cmdPermit = new SqlCommand(@"
+                        INSERT INTO SupplyPermits (SupplierId, PermitDate)
+                        VALUES (1, GETDATE());
+                        SELECT SCOPE_IDENTITY();", con, tran);
+                    int permitId = Convert.ToInt32(cmdPermit.ExecuteScalar());
 
-                // 🔥 STEP 1: Insert into SupplyPermits (HEADER)
-                SqlCommand cmdPermit = new SqlCommand(@"
-                INSERT INTO SupplyPermits (SupplierId, PermitDate)
-                VALUES (1, @date);
-                SELECT SCOPE_IDENTITY();", con);
+                    SqlCommand cmd = new SqlCommand(@"
+                        INSERT INTO supplyPermitProducts
+                            (SupplyPermitId, ProductId, Quantity, ProductionDate, ExpiryDate)
+                        VALUES (@pid, @p, @q, @pd, @ed);
 
-                cmdPermit.Parameters.AddWithValue("@date", DateTime.Now);
+                        INSERT INTO productInWarehouses
+                            (ProductId, WarehouseId, Quantity, ProductionDate, ExpiryDate, EntryDate)
+                        VALUES (@p, @w, @q, @pd, @ed, GETDATE());", con, tran);
+                    cmd.Parameters.AddWithValue("@pid", permitId);
+                    cmd.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
+                    cmd.Parameters.AddWithValue("@w", ddlWarehouse.SelectedValue);
+                    cmd.Parameters.AddWithValue("@q", qty);
+                    cmd.Parameters.AddWithValue("@pd", prod);
+                    cmd.Parameters.AddWithValue("@ed", exp);
+                    cmd.ExecuteNonQuery();
 
-                int permitId = Convert.ToInt32(cmdPermit.ExecuteScalar());
-
-                // 🔥 STEP 2: Insert into supplyPermitProducts
-                SqlCommand cmd1 = new SqlCommand(@"
-                INSERT INTO supplyPermitProducts
-                (SupplyPermitId, ProductId, Quantity, ProductionDate, ExpiryDate)
-                VALUES (@pid, @p, @q, @pd, @ed)", con);
-
-                cmd1.Parameters.AddWithValue("@pid", permitId);
-                cmd1.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
-                cmd1.Parameters.AddWithValue("@q", Convert.ToInt32(txtQty.Text));
-                cmd1.Parameters.AddWithValue("@pd", Convert.ToDateTime(txtProdDate.Text));
-                cmd1.Parameters.AddWithValue("@ed", Convert.ToDateTime(txtExpDate.Text));
-
-                cmd1.ExecuteNonQuery();
-
-                // 🔥 STEP 3: STOCK INCREASE
-                SqlCommand cmd2 = new SqlCommand(@"
-                INSERT INTO productInWarehouses
-                (ProductId, WarehouseId, Quantity, ProductionDate, ExpiryDate, EntryDate)
-                VALUES (@p,@w,@q,@pd,@ed,@entry)", con);
-
-                cmd2.Parameters.AddWithValue("@p", ddlProduct.SelectedValue);
-                cmd2.Parameters.AddWithValue("@w", ddlWarehouse.SelectedValue);
-                cmd2.Parameters.AddWithValue("@q", Convert.ToInt32(txtQty.Text));
-                cmd2.Parameters.AddWithValue("@pd", Convert.ToDateTime(txtProdDate.Text));
-                cmd2.Parameters.AddWithValue("@ed", Convert.ToDateTime(txtExpDate.Text));
-                cmd2.Parameters.AddWithValue("@entry", DateTime.Now);
-
-                cmd2.ExecuteNonQuery();
-
-                con.Close();
-
-                Response.Redirect("SupplyDetails.aspx");
+                    tran.Commit();
+                }
             }
+            Response.Redirect("SupplyDetails.aspx");
         }
     }
 }
